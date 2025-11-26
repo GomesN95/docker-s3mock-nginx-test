@@ -1,0 +1,52 @@
+services:
+  s3-mock:
+    image: adobe/s3mock:latest
+    container_name: s3-mock
+    ports:
+      - "9090:9090"
+    environment:
+      - initialBuckets=test-site,test-maintenance
+    volumes:
+      - ./mock-s3:/data
+    command: >
+      --root-dir /data
+      --port 9090
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-0-", "http://localhost:9090"]
+      interval: 3s
+      retries: 10
+
+  s3-init:
+    image: amazon/aws-cli:latest
+    environment:
+    - AWS_ACCESS_KEY_ID=test
+    - AWS_SECRET_ACCESS_KEY=test
+    - AWS_DEFAULT_REGION=us-east-1
+    depends_on:
+      s3-mock:
+        condition: service_healthy
+    volumes:
+      - ./mock-s3:/data
+    entrypoint: ["/data/init-s3.sh"]
+
+  auth:
+    build: ./auth-service
+    container_name: test-auth-service
+    ports:
+      - "3000:3000"
+
+  nginx-proxy:
+    build: ./nginx-proxy
+    container_name: test-nginx-proxy
+    depends_on:
+      - auth
+      - s3-mock
+    environment:
+      - S3_ORIGIN=s3-mock:9090/test-site
+    ports:
+      - "8080:80"
+    volumes:
+      - nginx-cache:/var/cache/nginx
+
+volumes:
+  nginx-cache:
